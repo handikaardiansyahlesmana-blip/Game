@@ -24,6 +24,42 @@ const stick = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
 const look = { id: null, x: 0, y: 0 };
 
 function send(text) { if (api) api.command(text); }
+function buzz(pattern) { if ($('#vibrate').checked) navigator.vibrate?.(pattern); }
+
+// Petunjuk singkat, hanya untuk pemain baru.
+function tutorial() {
+  const touch = !matchMedia('(pointer: fine)').matches;
+  const steps = touch
+    ? ['Geser sisi kiri untuk berjalan, sisi kanan untuk melihat.',
+      'Tombol Aksi menyala jika ada benda yang bisa dipakai.',
+      'Tombol Senter menyalakan cahaya. Hemat baterainya.']
+    : ['WASD untuk berjalan, mouse untuk melihat, Shift untuk lari.',
+      'Tekan E pada benda yang menampilkan petunjuk.',
+      'Tekan F untuk senter, Tab untuk tas.'];
+  let i = 0;
+  const next = () => {
+    $('#hint').hidden = i >= steps.length;
+    if (i < steps.length) {
+      $('#hint').textContent = steps[i++];
+      setTimeout(next, 4500);
+    }
+  };
+  next();
+}
+
+// Penghitung FPS (Bevy berjalan mengikuti requestAnimationFrame).
+let frames = 0, since = performance.now();
+function countFrame(now) {
+  frames++;
+  if (now - since >= 1000) {
+    $('#fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS';
+    frames = 0;
+    since = now;
+  }
+  requestAnimationFrame(countFrame);
+}
+requestAnimationFrame(countFrame);
+
 
 // Tinggi render per preset. Canvas dirender kecil lalu diperbesar dengan CSS.
 function resize() {
@@ -57,10 +93,16 @@ function move() {
 }
 
 window.gameEvent = (kind, data) => {
-  if (kind === 'prompt') $('#prompt').textContent = data;
+  if (kind === 'prompt') {
+    $('#prompt').textContent = data;
+    $('#touch .b1').classList.toggle('ready', data !== '');
+  }
   if (kind === 'battery') $('#battery span').textContent = data + '%';
   if (kind === 'status') {
     const [objective, items] = data.split('|');
+    if ($('#objective').textContent !== objective) {
+      $('#objective').animate([{ color: '#ffe9a0' }, { color: '#cfd6cc' }], 3000);
+    }
     $('#objective').textContent = objective;
     $('#bag').dataset.items = items;
   }
@@ -73,6 +115,18 @@ window.gameEvent = (kind, data) => {
   if (kind === 'radio') show('radio');
   if (kind === 'keypad') { $('#keypad input').value = ''; show('keypad'); }
   if (kind === 'ending') show('ending');
+  if (kind === 'danger') {
+    $('#danger').style.opacity = data / 100;
+    if (data === '100') buzz(120);
+  }
+  if (kind === 'caught') {
+    buzz([200, 80, 300]);
+    $('#danger').style.opacity = 0;
+    $('#blackout').animate([{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], 2500);
+    $('#subtitle').textContent = 'Ia menemukanmu... lalu kamu terbangun di lobby.';
+    clearTimeout(subtitleTimer);
+    subtitleTimer = setTimeout(() => { $('#subtitle').textContent = ''; }, 5000);
+  }
   if (kind === 'checkpoint') send('save');
   if (kind === 'save') store.set(SAVE, data);
 };
@@ -84,7 +138,16 @@ function start(save) {
   if (save) send('load:' + save);
   send('start');
   if (matchMedia('(pointer: fine)').matches) $('#game').requestPointerLock();
-  else document.documentElement.requestFullscreen?.().catch(() => {});
+  else {
+    document.documentElement.requestFullscreen?.()
+      .then(() => screenLock())
+      .catch(() => {});
+  }
+  if (!save) tutorial();
+}
+
+function screenLock() {
+  return window.screen.orientation?.lock?.('landscape');
 }
 
 function settings() {
@@ -94,7 +157,8 @@ function settings() {
   resize();
   const all = {};
   [...ids, 'size'].forEach(id => { all[id] = $('#' + id).value; });
-  all.subs = $('#subs').checked;
+  ['subs', 'vibrate', 'showfps'].forEach(id => { all[id] = $('#' + id).checked; });
+  $('#fps').hidden = !all.showfps;
   store.set(PREF, JSON.stringify(all));
 }
 
@@ -105,10 +169,14 @@ function inventory() {
 
 window.ready = wasm => {
   api = wasm;
+  // HP mulai dari Low jika belum pernah mengatur grafis
+  if (!matchMedia('(pointer: fine)').matches) $('#quality').value = '0';
   try {
     const saved = JSON.parse(store.get(PREF) || '{}');
     for (const [id, v] of Object.entries(saved)) {
-      if (id === 'subs') $('#subs').checked = v; else $('#' + id).value = v;
+      const input = $('#' + id);
+      if (!input) continue;
+      if (input.type === 'checkbox') input.checked = v; else input.value = v;
     }
   } catch { /* pengaturan rusak, pakai bawaan */ }
   settings();
@@ -170,6 +238,10 @@ $('#hud').addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || e.target.tagName === 'BUTTON') return;
   if (e.clientX < innerWidth / 2 && stick.id === null) {
     Object.assign(stick, { id: e.pointerId, cx: e.clientX, cy: e.clientY });
+    const half = $('#stick').offsetWidth / 2;
+    Object.assign($('#stick').style, {
+      left: e.clientX - half + 'px', top: e.clientY - half + 'px', bottom: 'auto',
+    });
   } else if (look.id === null) {
     Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY });
   }
@@ -193,6 +265,7 @@ addEventListener('pointermove', e => {
     stick.id = null;
     stick.x = stick.y = 0;
     $('#stick i').style.transform = '';
+    Object.assign($('#stick').style, { left: '', top: '', bottom: '' });
     move();
   }
   if (e.pointerId === look.id) look.id = null;
