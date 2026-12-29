@@ -61,7 +61,19 @@ fn library() -> Vec<(Sfx, StaticSoundData)> {
         let hit = t % 0.3;
         (hit * TAU * 90.0).sin() * (-hit * 30.0).exp() * 0.8
     });
+    let growl = synth(1.2, |t, n| {
+        let throat = ((t * 62.0).fract() - 0.5) * (0.6 + 0.4 * (t * 23.0).sin());
+        (throat * 0.7 + n * 0.08) * (t * TAU / 2.4).sin()
+    });
+    let heart = synth(0.4, |t, _| {
+        let second = (t - 0.18).max(0.0);
+        let first = (t * TAU * 55.0).sin() * (-t * 25.0).exp();
+        let after = (second * TAU * 48.0).sin() * (-second * 25.0).exp();
+        (first + after * 0.7) * 0.7
+    });
     vec![
+        (Sfx::Growl, growl),
+        (Sfx::Heart, heart),
         (Sfx::Step, step),
         (Sfx::Creak, creak),
         (Sfx::Click, click),

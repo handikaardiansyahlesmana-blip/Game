@@ -90,11 +90,17 @@ pub enum Sfx {
     Static,
     Whisper,
     Knock,
+    Growl,
+    Heart,
 }
 
 /// Suara yang diminta sistem lain. `None` berarti tidak berarah.
 #[derive(Resource, Default)]
 pub struct SfxQueue(pub Vec<(Sfx, Option<Vec3>)>);
+
+/// Suara yang bisa didengar monster: posisi dan jangkauan (meter).
+#[derive(Resource, Default)]
+pub struct Noise(pub Vec<(Vec3, f32)>);
 
 pub struct StatePlugin;
 
@@ -102,6 +108,7 @@ impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Game>()
             .init_resource::<Settings>()
-            .init_resource::<SfxQueue>();
+            .init_resource::<SfxQueue>()
+            .init_resource::<Noise>();
     }
 }

@@ -70,9 +70,10 @@ fn walk(
     game: Res<Game>,
     time: Res<Time>,
     mut sfx: ResMut<SfxQueue>,
-    mut player: Single<(&mut Player, &mut LinearVelocity)>,
+    mut noise: ResMut<Noise>,
+    mut player: Single<(&mut Player, &Transform, &mut LinearVelocity)>,
 ) {
-    let (player, velocity) = &mut *player;
+    let (player, body, velocity) = &mut *player;
     if !game.active() {
         velocity.x = 0.0;
         velocity.z = 0.0;
@@ -92,6 +93,15 @@ fn walk(
     player.distance += wish.length() * time.delta_secs();
     if (before / 1.7) as u32 != (player.distance / 1.7) as u32 {
         sfx.0.push((Sfx::Step, None));
+        // Lari terdengar jauh, jalan pelan hampir senyap
+        let radius = if controls.sprint {
+            11.0
+        } else if controls.movement.length() > 0.6 {
+            4.0
+        } else {
+            1.5
+        };
+        noise.0.push((body.translation, radius));
     }
 }
 

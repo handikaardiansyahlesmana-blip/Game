@@ -52,6 +52,7 @@ fn interact(
     mut doors: Query<(&Kind, &mut Door)>,
     mut game: ResMut<Game>,
     mut sfx: ResMut<SfxQueue>,
+    mut noise: ResMut<Noise>,
     mut commands: Commands,
     mut last: Local<String>,
 ) {
@@ -131,6 +132,7 @@ fn interact(
             }
         } else if let Some(freq) = command.strip_prefix("radio:") {
             ui.sfx.0.push((Sfx::Static, None));
+            noise.0.push((eye.translation, 10.0));
             if freq == RADIO_BENAR {
                 ui.game.flags |= RADIO;
                 ui.sfx.0.push((Sfx::Whisper, None));
@@ -145,6 +147,7 @@ fn interact(
                 open = Some(Kind::PintuUtara);
             } else {
                 ui.sfx.0.push((Sfx::Knock, Some(Vec3::new(0.0, 1.5, -6.0))));
+                noise.0.push((eye.translation, 9.0));
                 ui.say("Kode salah. Dari balik pintu, ada yang mengetuk balik.");
             }
         }
@@ -154,6 +157,7 @@ fn interact(
             if *kind == wanted && !door.open {
                 door.open = true;
                 sfx.0.push((Sfx::Creak, Some(door.hinge)));
+                noise.0.push((door.hinge, 8.0));
                 emit("checkpoint", "");
             }
         }

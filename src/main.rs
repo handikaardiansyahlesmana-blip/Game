@@ -1,8 +1,11 @@
 mod audio;
 mod bridge;
+mod decor;
 mod events;
 mod interaction;
 mod level;
+mod monster;
+mod nav;
 mod player;
 mod state;
 
@@ -31,6 +34,7 @@ fn main() {
         interaction::InteractionPlugin,
         events::EventsPlugin,
         audio::AudioPlugin,
+        monster::MonsterPlugin,
     ))
     .run();
 }

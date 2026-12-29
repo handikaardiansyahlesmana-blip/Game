@@ -5,7 +5,7 @@ use bevy::{
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     light::GlobalAmbientLight,
     math::Affine2,
-    mesh::VertexAttributeValues,
+    mesh::{MeshVertexAttribute, VertexAttributeValues},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
@@ -49,6 +49,32 @@ pub struct Shadow;
 #[derive(Component)]
 pub struct Dust(pub Vec3);
 
+pub fn world_uv(mesh: &mut Mesh, center: Vec3) {
+    let read = |mesh: &Mesh, attribute: MeshVertexAttribute| -> Vec<[f32; 3]> {
+        mesh.attribute(attribute)
+            .and_then(VertexAttributeValues::as_float3)
+            .map(<[[f32; 3]]>::to_vec)
+            .unwrap_or_default()
+    };
+    let positions = read(mesh, Mesh::ATTRIBUTE_POSITION);
+    let normals = read(mesh, Mesh::ATTRIBUTE_NORMAL);
+    let uvs: Vec<[f32; 2]> = positions
+        .iter()
+        .zip(&normals)
+        .map(|(p, n)| {
+            let w = Vec3::from_array(*p) + center;
+            if n[0].abs() > 0.5 {
+                [w.z, w.y]
+            } else if n[1].abs() > 0.5 {
+                [w.x, w.z]
+            } else {
+                [w.x, w.y]
+            }
+        })
+        .collect();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+}
+
 struct Builder<'a, 'w, 's> {
     commands: &'a mut Commands<'w, 's>,
     meshes: &'a mut Assets<Mesh>,
@@ -58,31 +84,10 @@ impl Builder<'_, '_, '_> {
     /// Kotak dengan UV sesuai ukuran dunia agar tekstur tidak melar.
     fn mesh(&mut self, size: Vec3, center: Vec3) -> Handle<Mesh> {
         let mut mesh = Mesh::from(Cuboid::new(size.x, size.y, size.z));
-        let positions = mesh
-            .attribute(Mesh::ATTRIBUTE_POSITION)
-            .and_then(VertexAttributeValues::as_float3)
-            .map(<[[f32; 3]]>::to_vec)
-            .unwrap_or_default();
-        let normals = mesh
-            .attribute(Mesh::ATTRIBUTE_NORMAL)
-            .and_then(VertexAttributeValues::as_float3)
-            .map(<[[f32; 3]]>::to_vec)
-            .unwrap_or_default();
-        let uvs: Vec<[f32; 2]> = positions
-            .iter()
-            .zip(&normals)
-            .map(|(p, n)| {
-                let w = Vec3::from_array(*p) + center;
-                if n[0].abs() > 0.5 {
-                    [w.z, w.y]
-                } else if n[1].abs() > 0.5 {
-                    [w.x, w.z]
-                } else {
-                    [w.x, w.y]
-                }
-            })
-            .collect();
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+        world_uv(&mut mesh, center);
+        if let Err(error) = mesh.generate_tangents() {
+            warn!("Tangent gagal dibuat: {error}");
+        }
         self.meshes.add(mesh)
     }
 
@@ -145,33 +150,51 @@ fn noise(x: f32, y: f32, cells: u32, seed: u32) -> f32 {
     top.lerp(bottom, ty)
 }
 
-/// Tekstur prosedural 128x128: noda, butiran, dan retakan.
-fn texture(images: &mut Assets<Image>, color: [f32; 3], seed: u32, cracks: bool) -> Handle<Image> {
+fn stain(u: f32, v: f32, seed: u32) -> f32 {
+    noise(u, v, 4, seed) * 0.6 + noise(u, v, 16, seed + 1) * 0.4
+}
+
+fn crack(u: f32, v: f32, seed: u32) -> bool {
+    (noise(u, v, 8, seed + 3) - 0.5).abs() < 0.012
+}
+
+/// Normal map dari tinggi yang sama, agar retakan tampak cekung.
+fn normal_map(images: &mut Assets<Image>, seed: u32, cracks: bool) -> Handle<Image> {
     const N: u32 = 128;
+    let height = |x: u32, y: u32| {
+        let (u, v) = ((x % N) as f32 / N as f32, (y % N) as f32 / N as f32);
+        let dent = if cracks && crack(u, v, seed) {
+            0.5
+        } else {
+            0.0
+        };
+        stain(u, v, seed) + hash(x % N, y % N, seed + 2) * 0.08 - dent
+    };
     let mut data = Vec::with_capacity((N * N * 4) as usize);
     for y in 0..N {
         for x in 0..N {
-            let (u, v) = (x as f32 / N as f32, y as f32 / N as f32);
-            let stain = noise(u, v, 4, seed) * 0.6 + noise(u, v, 16, seed + 1) * 0.4;
-            let mut light = 0.55 + stain * 0.6 + (hash(x, y, seed + 2) - 0.5) * 0.15;
-            if cracks && (noise(u, v, 8, seed + 3) - 0.5).abs() < 0.012 {
-                light *= 0.35;
-            }
-            for c in color {
-                data.push((c * light * 255.0).clamp(0.0, 255.0) as u8);
+            let dx = height(x + 1, y) - height(x + N - 1, y);
+            let dy = height(x, y + 1) - height(x, y + N - 1);
+            let n = Vec3::new(-dx * 2.0, -dy * 2.0, 1.0).normalize();
+            for c in n.to_array() {
+                data.push(((c * 0.5 + 0.5) * 255.0) as u8);
             }
             data.push(255);
         }
     }
+    repeating(images, data, TextureFormat::Rgba8Unorm)
+}
+
+fn repeating(images: &mut Assets<Image>, data: Vec<u8>, format: TextureFormat) -> Handle<Image> {
     let mut image = Image::new_fill(
         Extent3d {
-            width: N,
-            height: N,
+            width: 128,
+            height: 128,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
         &data,
-        TextureFormat::Rgba8UnormSrgb,
+        format,
         RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
@@ -182,15 +205,37 @@ fn texture(images: &mut Assets<Image>, color: [f32; 3], seed: u32, cracks: bool)
     images.add(image)
 }
 
+/// Tekstur prosedural 128x128: noda, butiran, dan retakan.
+fn texture(images: &mut Assets<Image>, color: [f32; 3], seed: u32, cracks: bool) -> Handle<Image> {
+    const N: u32 = 128;
+    let mut data = Vec::with_capacity((N * N * 4) as usize);
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = (x as f32 / N as f32, y as f32 / N as f32);
+            let mut light = 0.55 + stain(u, v, seed) * 0.6 + (hash(x, y, seed + 2) - 0.5) * 0.15;
+            if cracks && crack(u, v, seed) {
+                light *= 0.35;
+            }
+            for c in color {
+                data.push((c * light * 255.0).clamp(0.0, 255.0) as u8);
+            }
+            data.push(255);
+        }
+    }
+    repeating(images, data, TextureFormat::Rgba8UnormSrgb)
+}
+
 fn surface(
     materials: &mut Assets<StandardMaterial>,
     texture: Handle<Image>,
+    normal: Option<Handle<Image>>,
     roughness: f32,
     metallic: f32,
     scale: f32,
 ) -> Handle<StandardMaterial> {
     materials.add(StandardMaterial {
         base_color_texture: Some(texture),
+        normal_map_texture: normal,
         perceptual_roughness: roughness,
         metallic,
         uv_transform: Affine2::from_scale(Vec2::splat(scale)),
@@ -205,17 +250,22 @@ fn build(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let t = texture(&mut images, [0.42, 0.45, 0.38], 10, true);
-    let wall = surface(&mut materials, t, 0.9, 0.0, 0.5);
+    let n = normal_map(&mut images, 10, true);
+    let wall = surface(&mut materials, t, Some(n.clone()), 0.9, 0.0, 0.5);
     let t = texture(&mut images, [0.20, 0.19, 0.18], 20, true);
-    let floor = surface(&mut materials, t, 0.35, 0.0, 0.5);
+    let n = normal_map(&mut images, 20, true);
+    let floor = surface(&mut materials, t, Some(n.clone()), 0.35, 0.0, 0.5);
     let t = texture(&mut images, [0.16, 0.17, 0.13], 30, false);
-    let ground = surface(&mut materials, t, 0.95, 0.0, 0.4);
+    let n = normal_map(&mut images, 30, false);
+    let ground = surface(&mut materials, t, Some(n.clone()), 0.95, 0.0, 0.4);
     let t = texture(&mut images, [0.34, 0.24, 0.15], 40, false);
-    let wood = surface(&mut materials, t, 0.75, 0.0, 1.0);
+    let n = normal_map(&mut images, 40, false);
+    let wood = surface(&mut materials, t, Some(n.clone()), 0.75, 0.0, 1.0);
     let t = texture(&mut images, [0.42, 0.22, 0.12], 50, true);
-    let rust = surface(&mut materials, t, 0.6, 0.6, 1.0);
+    let n = normal_map(&mut images, 50, true);
+    let rust = surface(&mut materials, t, Some(n.clone()), 0.6, 0.6, 1.0);
     let t = texture(&mut images, [0.72, 0.68, 0.55], 60, false);
-    let paper = surface(&mut materials, t, 1.0, 0.0, 2.0);
+    let paper = surface(&mut materials, t, None, 1.0, 0.0, 2.0);
     let black = materials.add(StandardMaterial {
         base_color: Color::srgb(0.01, 0.01, 0.01),
         perceptual_roughness: 1.0,
@@ -239,6 +289,30 @@ fn build(
         emissive: LinearRgba::rgb(0.0, 0.3, 0.05),
         ..default()
     });
+
+    // Disimpan agar normal map bisa dimatikan di preset Low
+    let relief = [&wall, &floor, &ground, &wood, &rust].map(|h| {
+        let normal = materials.get(h).and_then(|m| m.normal_map_texture.clone());
+        (h.clone(), normal)
+    });
+    commands.insert_resource(Relief(relief));
+    let glow = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.6, 0.65, 0.55),
+        emissive: LinearRgba::rgb(0.5, 0.55, 0.4),
+        ..default()
+    });
+    crate::decor::build(
+        &mut commands,
+        &mut meshes,
+        [
+            wall.clone(),
+            wood.clone(),
+            rust.clone(),
+            paper.clone(),
+            black.clone(),
+            glow,
+        ],
+    );
 
     let mut b = Builder {
         commands: &mut commands,
@@ -461,6 +535,28 @@ fn build(
     ));
 }
 
+#[derive(Resource)]
+struct Relief([(Handle<StandardMaterial>, Option<Handle<Image>>); 5]);
+
+fn relief(
+    settings: Res<Settings>,
+    saved: Res<Relief>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    for (handle, normal) in &saved.0 {
+        if let Some(mut material) = materials.get_mut(handle) {
+            material.normal_map_texture = if settings.quality > 0 {
+                normal.clone()
+            } else {
+                None
+            };
+        }
+    }
+}
+
 fn ambient(settings: Res<Settings>, mut light: ResMut<GlobalAmbientLight>) {
     if settings.is_changed() {
         light.color = Color::srgb(0.55, 0.65, 0.8);
@@ -472,6 +568,7 @@ pub struct LevelPlugin;
 
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, build).add_systems(Update, ambient);
+        app.add_systems(Startup, build)
+            .add_systems(Update, (ambient, relief));
     }
 }
