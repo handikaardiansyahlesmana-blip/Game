@@ -9,11 +9,16 @@
 <body>
 <div id="stage"><canvas id="game"></canvas></div>
 <div id="vignette"></div>
+<div id="danger"></div>
+<div id="blackout"></div>
+<div id="rotate">Putar HP ke posisi mendatar</div>
 
 <div id="hud" hidden>
   <div id="objective"></div>
   <div id="battery">Senter <span></span></div>
   <div id="crosshair"></div>
+  <div id="fps" hidden></div>
+  <div id="hint" hidden></div>
   <div id="prompt"></div>
   <div id="subtitle"></div>
   <div id="touch">
@@ -51,6 +56,8 @@
     <label>Guncangan kamera <input id="bob" type="range" min="0" max="1" step="0.1" value="1"></label>
     <label>Ukuran tombol <input id="size" type="range" min="0.7" max="1.4" step="0.05" value="1"></label>
     <label>Subtitle <input id="subs" type="checkbox" checked></label>
+    <label>Getaran <input id="vibrate" type="checkbox" checked></label>
+    <label>Tampilkan FPS <input id="showfps" type="checkbox"></label>
     <button id="back">Kembali</button>
   </section>
   <section id="credits" hidden>

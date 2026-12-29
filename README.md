@@ -3,7 +3,7 @@
 Horor first person untuk browser (Rust, Bevy 0.20, Avian 0.8, Kira 0.12).
 Target ringan: Unisoc T7250, Mali-G57 MP1, RAM 4 GB.
 
-**Status: belum pernah di-compile atau dimainkan.** Jalankan build pertama dan perbaiki error yang muncul.
+Versi pertama sudah berhasil di-build di GitHub Actions. Monster, detail visual, dan perbaikan setelahnya belum di-compile.
 
 ## Build dari HP lewat GitHub (disarankan)
 
@@ -21,6 +21,21 @@ Jika folder `.github` sulit diunggah, buat file `.github/workflows/build.yml` le
     cargo install wasm-bindgen-cli   # versinya harus sama dengan wasm-bindgen di Cargo.lock
     npm run build
     npm run serve                    # buka http://localhost:8080
+
+## Build di Windows
+
+Pasang Rust (rustup.rs) dan Python, lalu klik dua kali `build.bat`.
+Sebelumnya pasang wasm-bindgen:
+
+    cargo install wasm-bindgen-cli
+
+Jika muncul pesan versi tidak cocok, pasang versi yang disebut di pesan itu dengan `--version`.
+
+## The Listener
+
+Muncul setelah listrik menyala. Diam tidak bersuara, jalan pelan (joystick sedikit) hampir senyap,
+berlari terdengar jauh. Senter membuatmu terlihat dari jarak lebih jauh. Putus pandangannya untuk lolos.
+Jika tertangkap, kamu kembali ke lobby tanpa kehilangan progres.
 
 ## Kontrol
 
@@ -42,11 +57,11 @@ Untuk T7250 mulai dari Low atau Medium.
 
 Halaman, lobby, kantor, gudang, lorong; kamera FPP; kontrol sentuh; senter dan baterai;
 dokumen, tas, pintu dan kunci, puzzle radio, listrik, kode; checkpoint; kejadian horor;
-suara sintetis berarah.
+suara sintetis berarah, monster The Listener.
 
 ## Belum ada
 
-Monster The Listener, Chapter 2-5, tiga ending, pemilihan chapter, perekam suara,
+Chapter 2-5, tiga ending, pemilihan chapter, perekam suara,
 model Blender/GLB, normal map, bloom, WebGPU.
 
 ## Spoiler: jalan cerita Chapter 1
